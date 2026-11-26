@@ -187,9 +187,28 @@ function rate_ok(int $max = 5): bool {
     @file_put_contents($f, json_encode($d), LOCK_EX);
     return $ok;
 }
-// Contenu typique des robots : liens, dates absurdes.
-function looks_like_spam(array $fields, string $arr, string $dep): bool {
-    foreach ($fields as $v) { if (preg_match('~(https?:|://|www\.|\.workers\.dev|<a\s)~i', (string)$v)) return true; }
+// Domaines que les voyageurs citent normalement (« trouvé sur Booking.com », « mon e-mail est …@gmail.com »).
+const OK_DOMAINS = ['gmail.com', 'hotmail.com', 'hotmail.fr', 'outlook.com', 'outlook.fr', 'live.fr', 'live.com', 'yahoo.com', 'yahoo.fr',
+    'orange.fr', 'free.fr', 'sfr.fr', 'laposte.net', 'wanadoo.fr', 'icloud.com', 'me.com', 'gmx.de', 'gmx.fr', 'web.de', 'proton.me', 'protonmail.com',
+    'airbnb.fr', 'airbnb.com', 'booking.com', 'abritel.fr', 'gites-de-france.com', 'google.com', 'carcassonne.org'];
+// Démarchage commercial (catalogues, SEO, « partenariats »…) : un voyageur n'écrit jamais ça.
+const SPAM_WORDS = ['lachapelle-carcassonne', 'touristroam', 'catalogue of travel', 'travel catalog', 'no commission', 'zero commission',
+    'sans commission', 'register yourself', 'send "yes"', 'envoyez « oui »', 'seo', 'backlink', 'guest post', 'first page of google',
+    'première page de google', 'partnership', 'partenariat', 'listing your property', 'list your property', 'unsubscribe',
+    'stop writing', 'crypto', 'bitcoin'];
+// Contenu typique des robots et du démarchage : liens, noms de domaine, mots commerciaux, dates absurdes.
+function looks_like_spam(array $fields, string $arr, string $dep, string $email = ''): bool {
+    foreach ($fields as $v) {
+        $v = mb_strtolower((string)$v);
+        if (preg_match('~(https?:|://|www\.|\.workers\.dev|<a\s)~i', $v)) return true;
+        foreach (SPAM_WORDS as $w) { if (preg_match('~(?<![a-z])' . preg_quote($w, '~') . '(?![a-z])~u', $v)) return true; }
+        // nom de domaine écrit sans http (ex. « touristroam.com »)
+        if (preg_match_all('~\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|info|biz|site|online|xyz|top|shop|store|ro|ru|fr|eu))\b~u', $v, $m)) {
+            foreach ($m[1] as $dom) { if (!in_array(preg_replace('~^.*?([a-z0-9-]+\.[a-z]+)$~', '$1', $dom), OK_DOMAINS, true) && !in_array($dom, OK_DOMAINS, true)) return true; }
+        }
+    }
+    $edom = mb_strtolower(substr(strrchr($email, '@') ?: '', 1));
+    foreach (['touristroam.com'] as $bad) { if ($edom === $bad || str_ends_with($edom, '.' . $bad)) return true; }
     $today = gmdate('Y-m-d');
     if ($arr < $today || $arr > gmdate('Y-m-d', strtotime('+2 years'))) return true;
     if (nights($arr, $dep) > 60) return true;
